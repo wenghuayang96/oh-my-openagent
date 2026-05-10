@@ -3,6 +3,7 @@ import { spawnWithWindowsHide } from "../../shared/spawn-with-windows-hide"
 import { initConfigContext } from "./config-context"
 
 const OPENCODE_BINARIES = ["opencode", "opencode-desktop"] as const
+const OPENCODE_VERSION_CHECK_TIMEOUT_MS = 1500
 
 interface OpenCodeBinaryResult {
   binary: OpenCodeBinaryType
@@ -16,9 +17,20 @@ async function findOpenCodeBinaryWithVersion(): Promise<OpenCodeBinaryResult | n
         stdout: "pipe",
         stderr: "pipe",
       })
-      const output = await new Response(proc.stdout).text()
-      await proc.exited
-      if (proc.exitCode === 0) {
+
+      const outputPromise = new Response(proc.stdout).text()
+      const timedExitCode = await Promise.race([
+        proc.exited,
+        new Promise<number>((resolve) => {
+          setTimeout(() => {
+            proc.kill()
+            resolve(1)
+          }, OPENCODE_VERSION_CHECK_TIMEOUT_MS)
+        }),
+      ])
+
+      const output = await outputPromise
+      if (timedExitCode === 0 && proc.exitCode === 0) {
         const version = output.trim()
         initConfigContext(binary, version)
         return { binary, version }
